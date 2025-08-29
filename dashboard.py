@@ -3,44 +3,52 @@ import streamlit as st
 import pandas as pd
 import os
 from sqlalchemy import create_engine
-from urllib.parse import quote_plus
 
 # --- Database Connection ---
 def get_db_engine():
-    """Establishes a SQLAlchemy engine connection to the PostgreSQL database."""
+    """
+    Establishes a SQLAlchemy engine connection.
+    It intelligently reads credentials from Streamlit Secrets when deployed
+    and from local environment variables when run locally.
+    """
     try:
-        db_user = os.getenv("DB_USER")
-        db_password = os.getenv("DB_PASSWORD")
-        if not db_user or not db_password:
-            st.error("Database credentials (DB_USER, DB_PASSWORD) are not set as environment variables.")
+        db_connection_string = None
+        # Check if running in Streamlit Cloud (where st.secrets is available)
+        if hasattr(st, 'secrets'):
+            db_connection_string = st.secrets.get("DATABASE_URL")
+        # Otherwise, fall back to local environment variables
+        else:
+            db_connection_string = os.getenv("DATABASE_URL")
+
+        if not db_connection_string:
+            # This is the error message you are seeing.
+            st.error("Database connection string is not set. Please set the DATABASE_URL environment variable in your terminal.")
             return None
             
-        # SOLUTION: URL-encode the password to handle special characters
-        encoded_password = quote_plus(db_password)
-        db_connection_str = f'postgresql://{db_user}:{encoded_password}@localhost:5432/servicenow_db'
-        engine = create_engine(db_connection_str)
+        engine = create_engine(db_connection_string)
         return engine
     except Exception as e:
-        st.error(f"Failed to create database engine: {e}")
+        st.error(f"Failed to create database engine. Error: {e}")
         return None
 
 def load_data():
-    """Loads incident data from the servicenow_incidents table using SQLAlchemy."""
+    """Loads incident data from the servicenow_incidents table."""
     engine = get_db_engine()
     if engine is None:
         return pd.DataFrame()
 
     try:
         df = pd.read_sql('SELECT * FROM servicenow_incidents', engine)
-        df['created_on'] = pd.to_datetime(df['created_on'])
-        df['updated_on'] = pd.to_datetime(df['updated_on'])
+        # Ensure date columns are parsed correctly, coercing errors
+        df['created_on'] = pd.to_datetime(df['created_on'], errors='coerce')
+        df['updated_on'] = pd.to_datetime(df['updated_on'], errors='coerce')
         return df
     except Exception as e:
         st.error(f"Failed to execute SQL query: {e}")
-        st.info("Please ensure you have run the main.py script to create and populate the 'servicenow_incidents' table.")
+        st.info("Please ensure the 'servicenow_incidents' table exists and has been populated by running the main.py script.")
         return pd.DataFrame()
 
-# --- Dashboard UI ---
+# --- Dashboard UI (remains the same) ---
 st.set_page_config(layout="wide")
 st.title('ServiceNow Incident Analysis Dashboard')
 
